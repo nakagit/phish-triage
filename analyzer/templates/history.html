@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}履歴{% endblock %}
+{% block main %}
+<section class="intake" id="drop">
+  <div><h1>メールを調べる</h1>
+  <p>.eml ファイルをここにドロップするか、選んでください。</p></div>
+  <form id="upload">
+    <fieldset><legend>ファイルの種類</legend>
+      <label><input type="radio" name="kind" value="original" checked> 届いたメールを保存したもの</label>
+      <label><input type="radio" name="kind" value="forwarded"> 社員が転送してきた報告メール</label>
+    </fieldset>
+    <input type="file" id="file" accept=".eml,message/rfc822" multiple aria-label="メールファイル">
+    <button type="submit">解析する</button>
+    <p id="upload-state" role="status"></p>
+  </form>
+</section>
+
+<section>
+<div class="head"><h2>履歴</h2><a class="button" href="/gui/history-report?{{ link() }}">表示中の条件でレポートを保存</a></div>
+<nav class="tabs" aria-label="判定で絞り込む">
+<a href="?{{ link(verdict='') }}"{% if not f.verdict %} aria-current="true"{% endif %}>すべて <b>{{ total_all }}</b></a>
+{% for v in ["malicious", "suspicious", "unknown", "benign"] %}<a class="v-{{ v }}" href="?{{ link(verdict=v) }}"{% if f.verdict == v %} aria-current="true"{% endif %}>{{ verdict_ja[v] }} <b>{{ counts[v] }}</b></a>
+{% endfor %}</nav>
+<form class="filter" method="get" action="/gui/">
+  {% if f.verdict %}<input type="hidden" name="verdict" value="{{ f.verdict }}">{% endif %}
+  <label>検索 <input type="search" name="q" value="{{ f.q }}" placeholder="件名、差出人、ドメイン、C06 など"></label>
+  <label>受付日 <input type="date" name="since" value="{{ f.since }}"></label>
+  <label>から <input type="date" name="until" value="{{ f.until }}"></label>
+  <button type="submit" class="quiet">絞り込む</button>
+  {% if f.q or f.since or f.until or f.verdict %}<a href="/gui/">条件を消す</a>{% endif %}
+</form>
+{% if rows %}
+<div class="scroll"><table class="ledger">
+<thead><tr><th>受付日時</th><th>判定</th><th>件名と差出人</th><th>検出項目</th><th>AI 考察</th></tr></thead>
+<tbody>{% for j in rows %}
+<tr><td class="time">{{ j.received }}</td>
+<td>{% if j.pending %}解析中{% else %}<span class="verdict small v-{{ j.verdict }}">{{ verdict_ja[j.verdict] }}<b>{{ j.score_text }}</b></span>{% endif %}</td>
+<td class="wrap"><a href="/gui/jobs/{{ j.job_id }}">{{ j.subject or ("解析中" if j.pending else "(件名なし)") }}</a><small>{{ j.iocs.sender_address|defang_domain or ("" if j.pending else "差出人は取得できません（通常転送）") }}</small></td>
+<td class="ids">{{ j.signals|map(attribute="id")|join(" ") or "なし" }}</td>
+<td>{{ "あり" if j.insight else "なし" }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if pages > 1 %}<nav class="pager" aria-label="ページ">{% if page_no > 1 %}<a href="?{{ link(page=page_no - 1) }}">新しい方へ</a>{% endif %} {{ page_no }} / {{ pages }} ページ {% if page_no < pages %}<a href="?{{ link(page=page_no + 1) }}">古い方へ</a>{% endif %}</nav>{% endif %}
+{% elif f.q or f.since or f.until or f.verdict %}<p>条件に合うメールはありません。</p>
+{% else %}<p>まだ解析したメールはありません。上の欄から .eml ファイルを登録してください。</p>{% endif %}
+</section>
+{% endblock %}

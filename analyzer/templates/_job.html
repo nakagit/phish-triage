@@ -1,0 +1,79 @@
+{# 画面とレポートの共通部分 #}
+<dl class="facts">
+  <div><dt>差出人</dt><dd>{{ job.iocs.sender_address|defang_domain or "通常転送のため取得できません" }}</dd></div>
+  <div><dt>報告者</dt><dd>{{ "画面から登録" if job.reporter == "gui-upload@localhost" else (job.reporter|defang_domain or "不明") }}</dd></div>
+  <div><dt>受付日時</dt><dd>{{ job.received }}</dd></div>
+  <div><dt>確度</dt><dd>{{ job.confidence or "不明" }}</dd></div>
+  <div><dt>受付番号</dt><dd>{{ job.job_id }}</dd></div>
+</dl>
+{% if job.error %}
+<p class="notice bad">解析中にエラーが起きたため、判定できていません: {{ job.error|defang }}</p>
+{% endif %}
+{% for w in job.reporter_warnings or [] %}<p class="notice bad">{{ w|defang }}</p>{% endfor %}
+{% if job.llm and not job.llm.available %}
+<p class="notice">文面の判定（LLM）は行われていません。C01〜C06 は「該当なし」ではなく未確認です。</p>
+{% endif %}
+
+<section>
+<h2>判定の根拠</h2>
+{% if job.instant_reason %}<p>{{ job.instant_reason }}ため、点数に関係なく悪性と確定しました。</p>{% endif %}
+{% if scale and scale.parts %}
+<svg class="scale" viewBox="0 0 1000 74" role="img" aria-label="検出項目の点数の積み上げ">
+  <rect class="track" x="0" y="26" width="1000" height="26"/>
+  {% for p in scale.parts %}
+  <rect class="c-{{ p.cat }}" x="{{ p.x }}" y="26" width="{{ p.w }}" height="26"/>
+  {% if p.wide %}<text class="in" x="{{ p.mid }}" y="44" text-anchor="middle">{{ p.id }}</text>{% endif %}
+  {% endfor %}
+  {% for m in scale.marks %}
+  <line x1="{{ m.x }}" x2="{{ m.x }}" y1="18" y2="26"/><line x1="{{ m.x }}" x2="{{ m.x }}" y1="52" y2="60"/>
+  <text x="{{ m.x }}" y="13" text-anchor="middle">{{ m.label }}</text>
+  {% endfor %}
+</svg>
+{% endif %}
+{% if job.signals %}
+<div class="scroll"><table>
+<thead><tr><th>項目</th><th>内容</th><th>検出した箇所</th><th class="num">点数</th></tr></thead>
+<tbody>
+{% for s in job.signals|sort(attribute="score", reverse=true) %}
+<tr><td class="id"><i class="dot c-{{ s.category }}"></i>{{ s.id }}</td><td>{{ s.label }}<small>{{ category_ja.get(s.category, "") }}</small></td><td class="wrap">{{ s.detail|defang }}</td><td class="num">{{ "%+d"|format(s.score) }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}<p>検出された項目はありません。</p>{% endif %}
+</section>
+
+{% if job.iocs.urls or job.iocs.file_hashes %}
+<section>
+<h2>リンクと添付ファイル</h2>
+{% if job.iocs.urls %}<ul class="plain wrap">{% for u in job.iocs.urls[:50] %}<li>{{ u|defang }}</li>{% endfor %}</ul>{% if job.iocs.urls|length > 50 %}<p>ほか {{ job.iocs.urls|length - 50 }} 件</p>{% endif %}{% endif %}
+{% for a in job.iocs.file_hashes or [] %}<p class="wrap">{{ a.filename }}（{{ a.size }} バイト）<small>SHA256 {{ a.sha256 }}</small></p>{% endfor %}
+</section>
+{% endif %}
+
+<section id="insight">
+<h2>AI 考察</h2>
+{% if job.insight %}
+{% if job.insight.stale %}<p class="notice bad">この考察は再解析の前に作られたものです。今の判定と合わない場合があります。</p>{% endif %}
+<p class="lead">{{ job.insight.summary }}</p>
+{% if job.insight.technique %}<h3>考えられる手口</h3><p>{{ job.insight.technique }}</p>{% endif %}
+{% for key, name in [("evidence", "そう考えた根拠"), ("doubts", "誤検知の可能性と、判断できない点"), ("checks", "追加で確認するとよいこと")] %}
+{% if job.insight[key] %}<h3>{{ name }}</h3><ul>{% for t in job.insight[key] %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+{% endfor %}
+<p class="sub">{{ job.insight.model }} が {{ job.insight.created_at|when }} に作成。誤りを含む場合があり、判定と点数には影響しません。</p>
+{% else %}
+<p>まだ作成されていません。</p>
+{% endif %}
+{% if interactive and llm_enabled and not job.error %}<p><button type="button" id="make-insight" data-url="/gui/jobs/{{ job.job_id }}/insight" data-exists="{{ 1 if job.insight else 0 }}">{{ "AI 考察を作り直す" if job.insight else "AI 考察を作成" }}</button> <span id="insight-state" role="status"></span></p>{% endif %}
+</section>
+
+<section>
+<h2>対策</h2>
+<div class="measures">
+{% for key, name, note in measure_categories %}
+{% if measures[key] %}
+<div><h3>{{ name }}</h3><p class="sub">{{ note }}</p>
+<ul>{% for m in measures[key] %}<li>{{ m.text }}{% if m.why %}<small>{{ m.why }}</small>{% endif %}</li>{% endfor %}</ul></div>
+{% endif %}
+{% endfor %}
+</div>
+<p class="sub">対策は検出項目ごとに決めた文章です。AI は書いていません。</p>
+</section>

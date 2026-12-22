@@ -306,6 +306,10 @@ analyzer/
 ├── llm.py                  C系シグナル（ローカルLLM）
 ├── scoring.py              スコア算出と判定
 ├── reporter.py             レポート生成（報告者向け/担当者向け/IOC）
+├── gui.py                  ブラウザ用の画面と HTML レポート
+├── insight.py              AI 考察（判定には影響しない）
+├── measures.py             対策の定型文（回避策・緩和策・改善策）
+├── templates/ static/      画面とレポートの見た目
 └── api.py                  受付API
 
 rules/scoring.yaml.example    配点とルール定義
@@ -316,6 +320,7 @@ tests/
 ├── test_parser.py          二重構造の分離を確認
 ├── test_detector.py        1通の解析結果を表示
 ├── test_report.py          レポート文面を確認
+├── test_gui.py             画面の動作と安全性（検体不要）
 └── run_samples.sh          全検体で一括実行
 
 pull.py                     受信サーバーからの取得
@@ -340,7 +345,7 @@ Python コードを触る必要はない。
 
 ```bash
 pip install fastapi uvicorn requests pyyaml beautifulsoup4 tldextract \
-            oletools python-magic
+            oletools python-magic jinja2
 ```
 
 ### 配置
@@ -418,6 +423,25 @@ python3 -m uvicorn api:app --host 127.0.0.1 --port 8081
 
 **外部に公開しないこと。** 解析APIは認証機構を持たない。
 受信サーバーからの取得は pull 方式で、こちらから取りに行く設計になっている。
+
+### 画面で使う
+
+起動後、`http://127.0.0.1:8081/gui/` を開く。
+
+- `.eml` の登録と、解析結果の表示
+- 履歴の検索と絞り込み
+- ローカル LLM による考察（手口、根拠、誤検知の可能性）
+- 対策の表示（回避策、緩和策、改善策）
+- 1件ごと、または履歴全体の HTML レポート保存
+
+**考察は参考情報で、判定と点数には影響しない。** 対策は誤った指示を防ぐため、
+LLM に書かせず `measures.py` の定型文を使う。
+
+ログイン機能はない。別の PC から使う場合は、待ち受けを広げずに SSH で転送する。
+
+```bash
+ssh -L 8081:127.0.0.1:8081 ユーザー名@解析サーバー
+```
 
 systemd で常駐させる場合、設定は `config.yaml` に集約し、
 unit ファイルの `Environment=` は使わないほうがよい。二重管理になる。
@@ -528,6 +552,7 @@ MIT License
 | requests | Apache 2.0 | HTTP通信 |
 | PyYAML | MIT | 設定とルールの読み込み |
 | beautifulsoup4 | MIT | HTMLメールのパース |
+| Jinja2 | BSD-3 | 画面と HTML レポート |
 | tldextract | BSD-3 | eTLD+1 の判定 |
 | oletools | BSD-2 相当 | Officeマクロの検出 |
 | python-magic | MIT | ファイル種別の判定 |
