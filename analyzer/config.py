@@ -74,7 +74,13 @@ _DEFAULTS: dict[str, Any] = {
 
     # ---- LLM ----
     "llm.enabled": True,
+    # 接続方式。"ollama" または "openai"（LM Studio など OpenAI 互換API）
+    "llm.api": "ollama",
     "llm.url": "http://127.0.0.1:11434",
+    # OpenAI 互換APIで認証を有効にしている場合だけ設定する
+    "llm.api_token": "",
+    # OpenAI 互換APIでの出力トークン上限（思考トークンも含む）
+    "llm.max_output": 4096,
     # 思考トークンを出すモデル(qwen3系など)は構造化出力に使えない
     "llm.model": "gemma3:4b",
     "llm.timeout": 60,

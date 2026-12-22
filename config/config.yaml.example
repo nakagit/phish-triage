@@ -58,10 +58,27 @@ opencti:
 # 未設定でも動作する。その場合 C01〜C05 は検出されない
 llm:
   enabled: true
+
+  # 接続方式。
+  #   ollama : Ollama の /api/generate を使う
+  #   openai : OpenAI 互換の /v1/chat/completions を使う（LM Studio など）
+  # LM Studio は未対応のURLにも HTTP 200 を返すことがあるため、
+  # 接続先に合わせて必ず正しい方を選ぶこと
+  api: ollama
+
+  # openai の例: http://192.168.198.1:1234 （末尾の /v1 は有無どちらでもよい）
   url: http://127.0.0.1:11434
-  # 思考トークンを出すモデルは、思考が応答に混ざって
-  # JSON パースができないため使えない
+
+  # ollama の場合、思考トークンを出すモデルは、思考が応答に混ざって
+  # JSON パースができないため使えない。
+  # openai の場合、思考が content と別の項目で返るモデルなら使える
+  # （例: openai/gpt-oss-120b）
   model: gemma3:4b
+
+  # 以下は openai のときだけ使う
+  api_token: ""        # サーバー側で認証を有効にしている場合のみ
+  max_output: 4096     # 出力トークン上限。思考の分も含むので小さくしすぎない
+
   timeout: 60
   max_body_chars: 4000
 
