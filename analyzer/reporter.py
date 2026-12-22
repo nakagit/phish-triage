@@ -175,7 +175,11 @@ def build_user_report(
     # 複数報告した場合に取り違えないため
     lines.append("─" * 40)
     lines.append(f"件名　: {inner_subject}")
-    lines.append(f"差出人: {defang_domain(from_addr)}")
+    if report.mode == "inline":
+        # ここに出る From は報告者本人なので、差出人として表示しない
+        lines.append("差出人: （通常の転送のため取得できません）")
+    else:
+        lines.append(f"差出人: {defang_domain(from_addr)}")
     lines.append("─" * 40)
     lines.append("")
 
@@ -309,8 +313,13 @@ def build_soc_report(
     # ---- 元メールのヘッダー ----
     lines.append("■ 元メール")
     lines.append(f"  件名　　　　: {inner_subject}")
+    if report.mode == "inline":
+        # 通常転送で残っているのは報告者側のヘッダーだけ。
+        # 元の差出人と取り違えないよう、値を出さない
+        lines.append("  From　　　　: （通常転送のため取得できません）")
+        return_path = reply_to = ""
     # 表示名が空のときに余分な空白が入らないようにする
-    if from_name:
+    elif from_name:
         lines.append(f"  From　　　　: {from_name} <{defang_domain(from_addr)}>")
     else:
         lines.append(f"  From　　　　: {defang_domain(from_addr)}")
@@ -319,7 +328,7 @@ def build_soc_report(
     if reply_to:
         lines.append(f"  Reply-To　　: {defang_domain(reply_to)}")
 
-    sender_ip = extract_sender_ip(report.inner)
+    sender_ip = "" if report.mode == "inline" else extract_sender_ip(report.inner)
     if sender_ip:
         lines.append(f"  送信元IP　　: {defang_domain(sender_ip)}")
 
@@ -422,12 +431,15 @@ def build_iocs(
     """
     from detector_header import extract_sender_ip
 
-    _, from_addr = get_addr(report.inner, "From")
+    # 通常転送の場合、差出人・IP・Message-ID は報告者側のもの。
+    # 社員のアドレスを攻撃者の IOC として登録しないよう、空にする
+    has_original = report.mode != "inline"
+    _, from_addr = get_addr(report.inner, "From") if has_original else ("", "")
 
     return {
         "sender_address": from_addr,
         "sender_domain": domain_of(from_addr),
-        "sender_ip": extract_sender_ip(report.inner),
+        "sender_ip": extract_sender_ip(report.inner) if has_original else "",
         # 重複を除いたホスト一覧。ドメイン単位の指標として使う
         "domains": url.unique_hosts,
         "urls": [u.url for u in url.urls],
@@ -435,7 +447,8 @@ def build_iocs(
             {"filename": a.filename, "sha256": a.sha256, "size": a.size}
             for a in attach.attachments if a.sha256
         ],
-        "message_id": str(report.inner.get("Message-ID") or ""),
+        "message_id": (str(report.inner.get("Message-ID") or "")
+                       if has_original else ""),
         "subject": str(report.inner.get("Subject") or ""),
     }
 

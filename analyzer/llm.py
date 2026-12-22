@@ -38,7 +38,7 @@
      「該当なし」と誤認したまま運用が続くのを防ぐ。
 
   5. 外部にデータを出さない。
-     ローカルの Ollama を使う。報告メールには社内の機密情報や
+     ローカルの Ollama か LM Studio を使う。報告メールには社内の機密情報や
      個人情報が含まれるため、外部APIへは絶対に送らない。
 
 モデル選定の経緯:
@@ -77,8 +77,18 @@ from scoring import Signal
 log = logging.getLogger(__name__)
 
 # ---- 設定 ----
-# ローカルの Ollama。外部には出さない
-LLM_URL = cfg.get("llm.url")
+# ローカルの LLM サーバー。外部には出さない
+LLM_URL = str(cfg.get("llm.url") or "").rstrip("/")
+
+# 接続方式。"ollama" または "openai"（LM Studio など OpenAI 互換API）。
+# 書き間違いを黙って通すと「該当なし」と誤認するため、起動時に止める
+LLM_API = str(cfg.get("llm.api") or "ollama").strip().lower()
+if LLM_API not in ("ollama", "openai"):
+    raise ValueError(f"llm.api は ollama か openai を指定してください: {LLM_API!r}")
+
+# OpenAI 互換API用の設定
+API_TOKEN = str(cfg.get("llm.api_token") or "")
+MAX_OUTPUT = int(cfg.get("llm.max_output"))
 
 # gemma3:4b を既定にする。思考トークンを出さないため構造化出力に向く
 LLM_MODEL = cfg.get("llm.model")
@@ -293,6 +303,90 @@ def _parse_response(raw: str) -> list[str]:
     return out
 
 
+def _call_ollama(prompt: str) -> str:
+    """Ollama の /api/generate を呼び、応答の文字列を返す"""
+    resp = requests.post(
+        f"{LLM_URL}/api/generate",
+        json={
+            "model": LLM_MODEL,
+            "prompt": prompt,
+            "stream": False,
+            # 出力を JSON に強制する
+            "format": "json",
+            "options": _GEN_OPTIONS,
+        },
+        timeout=HTTP_TIMEOUT,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    # LM Studio など別のサーバーに繋ぐと、HTTP 200 のままエラー本文が
+    # 返ることがある。「該当なし」と誤認しないよう、ここで失敗にする
+    if not isinstance(data, dict) or "response" not in data:
+        raise RuntimeError(f"Ollama の応答ではありません: {str(data)[:200]}")
+    return data["response"]
+
+
+def _call_openai(prompt: str) -> str:
+    """
+    OpenAI 互換の /v1/chat/completions を呼び、応答の文字列を返す。
+    LM Studio で使う。
+
+    response_format（構造化出力）は指定しない。思考型モデルでは
+    content が空になる等の報告があるため、プロンプトで JSON を求め、
+    受け取った側で検証する方式にしている。
+    """
+    # URL の末尾に /v1 があってもなくても動くようにする
+    base = LLM_URL[:-3] if LLM_URL.endswith("/v1") else LLM_URL
+    headers = {"Authorization": f"Bearer {API_TOKEN}"} if API_TOKEN else {}
+
+    resp = requests.post(
+        f"{base}/v1/chat/completions",
+        headers=headers,
+        json={
+            "model": LLM_MODEL,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "max_tokens": MAX_OUTPUT,
+            # Ollama 側と同じ考え方で、出力をできるだけ固定する
+            "temperature": _GEN_OPTIONS["temperature"],
+            "top_k": _GEN_OPTIONS["top_k"],
+            "top_p": _GEN_OPTIONS["top_p"],
+            "seed": _GEN_OPTIONS["seed"],
+            "repeat_penalty": _GEN_OPTIONS["repeat_penalty"],
+        },
+        timeout=HTTP_TIMEOUT,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    # HTTP 200 でもエラー本文が返ることがあるので、中身を必ず確認する
+    if not isinstance(data, dict) or not data.get("choices"):
+        raise RuntimeError(f"chat/completions の応答ではありません: {str(data)[:200]}")
+
+    choice = data["choices"][0]
+    # 思考は reasoning / reasoning_content に分かれて返る。使うのは content だけ
+    text = (choice.get("message") or {}).get("content") or ""
+
+    # 上限に達した応答は途中で切れている。思考だけで使い切ると content は空になる
+    if choice.get("finish_reason") == "length":
+        raise RuntimeError("出力が上限に達しました。llm.max_output を増やしてください")
+
+    # JSON の前後に説明文や思考タグが付いた場合に備え、
+    # signals を持つオブジェクトのうち最後のものを取り出す
+    found = re.findall(r"\{[^{}]*\}", text)
+    for block in reversed(found):
+        try:
+            obj = json.loads(block)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("signals"), list):
+            return block
+
+    # 判定結果を読み取れない場合は「該当なし」ではなく失敗にする
+    raise RuntimeError(f"判定結果の JSON がありません: {text[:200]!r}")
+
+
 def detect(report: ParsedReport) -> LlmResult:
     """
     メール本文を LLM で判定し、C系シグナルを返す。
@@ -314,20 +408,7 @@ def detect(report: ParsedReport) -> LlmResult:
 
     t0 = time.time()
     try:
-        resp = requests.post(
-            f"{LLM_URL}/api/generate",
-            json={
-                "model": LLM_MODEL,
-                "prompt": prompt,
-                "stream": False,
-                # 出力を JSON に強制する
-                "format": "json",
-                "options": _GEN_OPTIONS,
-            },
-            timeout=HTTP_TIMEOUT,
-        )
-        resp.raise_for_status()
-        raw = resp.json().get("response", "")
+        raw = _call_openai(prompt) if LLM_API == "openai" else _call_ollama(prompt)
     except Exception as e:
         # LLM が落ちていても解析は止めない。
         # ただし「該当なし」と誤認しないよう available=False を返す
@@ -369,6 +450,7 @@ if __name__ == "__main__":
         repeat = int(args[1])
         args = args[2:]
 
+    print(f"接続方式      : {LLM_API}")
     print(f"エンドポイント: {LLM_URL}")
     print(f"モデル        : {LLM_MODEL}")
     print(f"有効          : {ENABLED}")

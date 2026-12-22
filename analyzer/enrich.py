@@ -438,7 +438,10 @@ def enrich(
         # ================================================================
         # H09: 送信元IP
         # ================================================================
-        sender_ip = extract_sender_ip(report.inner)
+        # 通常転送の送信元IPと差出人は報告者側のものなので、照会しない
+        has_original = report.mode != "inline"
+
+        sender_ip = extract_sender_ip(report.inner) if has_original else ""
         if sender_ip:
             r = lookup(sender_ip)
             if r.get("hit"):
@@ -452,7 +455,7 @@ def enrich(
         # ================================================================
         # Email-Addr の登録件数は少ないことが多いが、
         # ヒットすれば確度は極めて高い
-        _, from_addr = get_addr(report.inner, "From")
+        _, from_addr = get_addr(report.inner, "From") if has_original else ("", "")
         if from_addr and "@" in from_addr:
             if org_domain(domain_of(from_addr)) not in skip:
                 r = lookup(from_addr.lower())

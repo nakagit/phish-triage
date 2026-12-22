@@ -233,6 +233,12 @@ def detect(report: ParsedReport, org_domains: list[str]) -> list[Signal]:
     inner = report.inner
     signals: list[Signal] = []
 
+    # 通常転送では元メールのヘッダーが失われ、inner は転送メールそのものになる。
+    # ここで判定すると報告者本人を差出人とみなしてしまい、
+    # 社員からの報告すべてに H08（自組織詐称）が誤って立つ
+    if report.mode == "inline":
+        return signals
+
     # 自組織ドメインも組織ドメイン単位に正規化しておく
     org_set = {org_domain(d) for d in org_domains}
 

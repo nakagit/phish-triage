@@ -335,7 +335,7 @@ Python コードを触る必要はない。
 
 - Python 3.12 以上
 - メールを受け取る MTA（Postfix など）
-- Ollama（LLM 判定を使う場合。なくても動く）
+- Ollama または LM Studio（LLM 判定を使う場合。なくても動く）
 - 脅威インテリ基盤（OpenCTI など。なくても動く）
 
 ```bash
@@ -394,6 +394,20 @@ opencti:
 この状態でも、ヘッダー・URL・添付の判定は機能する。
 
 自組織のドメインは `rules/scoring.yaml` の `organization.domains` に設定する。
+
+### LM Studio を使う場合
+
+`llm.api` を `openai` にすると、OpenAI 互換の `/v1/chat/completions` を使う。
+
+```yaml
+llm:
+  enabled: true
+  api: openai
+  url: http://192.168.198.1:1234
+  model: openai/gpt-oss-120b
+  timeout: 180
+  max_output: 4096
+```
 
 ### 起動
 

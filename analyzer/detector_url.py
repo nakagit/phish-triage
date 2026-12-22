@@ -408,7 +408,8 @@ def detect(report: ParsedReport, org_domains: list[str]) -> UrlAnalysis:
     # 「差出人と同じ組織のURLが1つもない」場合のみ立てる。
     # 配信サービス経由などで別ドメインが混ざるのは正常なため、
     # この厳しめの条件で誤検知を抑える
-    if from_org:
+    # 通常転送の From は報告者本人なので、比較しても意味がない
+    if from_org and report.mode != "inline":
         url_orgs = {u.org for u in urls if u.org}
         if url_orgs and from_org not in url_orgs:
             # 自組織や著名ブランドへのリンクは正常な参照なので除外して判断
