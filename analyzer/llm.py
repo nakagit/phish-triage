@@ -305,7 +305,7 @@ def _parse_response(raw: str) -> list[str]:
     return out
 
 
-def _call_ollama(prompt: str) -> str:
+def _call_ollama(prompt: str, max_output: int | None = None) -> str:
     """Ollama の /api/generate を呼び、応答の文字列を返す"""
     resp = requests.post(
         f"{LLM_URL}/api/generate",
@@ -315,7 +315,9 @@ def _call_ollama(prompt: str) -> str:
             "stream": False,
             # 出力を JSON に強制する
             "format": "json",
-            "options": _GEN_OPTIONS,
+            # 考察のように長い出力が必要なときだけ、上限を広げる
+            "options": ({**_GEN_OPTIONS, "num_predict": max_output}
+                        if max_output else _GEN_OPTIONS),
         },
         timeout=HTTP_TIMEOUT,
     )
@@ -329,7 +331,7 @@ def _call_ollama(prompt: str) -> str:
     return data["response"]
 
 
-def _call_openai(prompt: str) -> str:
+def _post_openai(prompt: str) -> str:
     """
     OpenAI 互換の /v1/chat/completions を呼び、応答の文字列を返す。
     LM Studio で使う。
@@ -374,6 +376,13 @@ def _call_openai(prompt: str) -> str:
     if choice.get("finish_reason") == "length":
         raise RuntimeError("出力が上限に達しました。llm.max_output を増やしてください")
 
+    return text
+
+
+def _call_openai(prompt: str) -> str:
+    """文脈判定用。応答から signals を持つ JSON だけを取り出して返す"""
+    text = _post_openai(prompt)
+
     # JSON の前後に説明文や思考タグが付いた場合に備え、
     # signals を持つオブジェクトのうち最後のものを取り出す
     found = re.findall(r"\{[^{}]*\}", text)
@@ -387,6 +396,13 @@ def _call_openai(prompt: str) -> str:
 
     # 判定結果を読み取れない場合は「該当なし」ではなく失敗にする
     raise RuntimeError(f"判定結果の JSON がありません: {text[:200]!r}")
+
+
+def generate(prompt: str) -> str:
+    """考察など、文脈判定以外の用途で LLM を呼ぶ。失敗した場合は例外になる"""
+    if LLM_API == "openai":
+        return _post_openai(prompt)
+    return _call_ollama(prompt, max_output=1500)
 
 
 def detect(report: ParsedReport) -> LlmResult:

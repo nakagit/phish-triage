@@ -61,6 +61,7 @@ import detector_url as du
 import detector_attach as da
 import enrich
 import llm
+import gui
 import reporter
 from scoring import Scorer, VERDICT_JA
 
@@ -130,6 +131,18 @@ def _save(path: Path, data: bytes) -> None:
     """
     path.write_bytes(data)
     os.chmod(path, 0o600)
+
+
+def accept_mail(raw: bytes, source: str, background: BackgroundTasks) -> str:
+    """検体を保存し、解析を予約して job_id を返す。API と画面の両方から使う"""
+    job_id = _job_id()
+    SPOOL.mkdir(parents=True, exist_ok=True)
+    _save(SPOOL / f"{job_id}.report.eml", raw)
+    log.info("受理 %s: %d バイト (source=%s)", job_id, len(raw), source)
+
+    # 解析は非同期。呼び出し側を待たせない
+    background.add_task(analyze_job, job_id, raw, source)
+    return job_id
 
 
 def _notify(payload: dict) -> None:
@@ -322,24 +335,16 @@ async def ingest_mail(
         return Response(content='{"error":"empty body"}',
                         status_code=400, media_type="application/json")
 
-    job_id = _job_id()
-
     # 真っ先に保存する。これが最優先。
     # ここで失敗したら 500 を返し、呼び出し側に ack させない
     try:
-        SPOOL.mkdir(parents=True, exist_ok=True)
-        _save(SPOOL / f"{job_id}.report.eml", raw)
+        job_id = accept_mail(raw, x_source_file, background)
     except Exception as e:
         log.error("検体の保存に失敗しました: %s", e)
         return Response(
             content=json.dumps({"error": f"save failed: {e}"}),
             status_code=500, media_type="application/json",
         )
-
-    log.info("受理 %s: %d バイト (source=%s)", job_id, len(raw), x_source_file)
-
-    # 解析は非同期。呼び出し側を待たせない
-    background.add_task(analyze_job, job_id, raw, x_source_file)
 
     return {"job_id": job_id, "status": "accepted", "size": len(raw)}
 
@@ -401,3 +406,10 @@ async def reanalyze(job_id: str, background: BackgroundTasks):
 
     background.add_task(analyze_job, job_id, path.read_bytes(), "reanalyze")
     return {"job_id": job_id, "status": "queued"}
+
+
+# ブラウザ用の画面を追加する。
+# 画面を使わない場合も、ブラウザ経由の不正なアクセスは防ぐ
+gui.protect(app)
+if cfg.get("gui.enabled"):
+    gui.register(app, SPOOL, scorer, accept_mail)

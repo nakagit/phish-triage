@@ -12,7 +12,8 @@
   - result.json がない: 削除しない。解析が失敗した可能性があり、
     人が確認するまで残す
 
-削除は .report.eml / .original.eml / .result.json をセットで行う。
+削除は .report.eml / .original.eml / .result.json / .insight.json を
+セットで行う。
 """
 import json
 import logging
@@ -80,7 +81,8 @@ def main() -> int:
             continue
 
         # 関連ファイルをまとめて削除する
-        for suffix in (".report.eml", ".original.eml", ".result.json"):
+        for suffix in (".report.eml", ".original.eml", ".result.json",
+                       ".insight.json"):
             target = SPOOL / f"{job_id}{suffix}"
             try:
                 if target.exists():

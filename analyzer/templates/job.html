@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ job.subject or "解析中" }}{% endblock %}
+{% block main %}
+<p><a href="/gui/">履歴に戻る</a></p>
+{% if job.pending %}
+<h1>解析しています</h1>
+<p id="pending" data-status="/gui/jobs/{{ job.job_id }}/status" role="status">終わると自動で結果に切り替わります。3分以上変わらない場合は、サービスのログを確認してください。</p>
+{% else %}
+<div class="head"><div><h1 class="wrap">{{ job.subject or "(件名なし)" }}</h1>
+<p class="verdict v-{{ job.verdict }}">{{ verdict_ja[job.verdict] }}<b>{{ job.score_text }}</b></p></div>
+<a class="button" href="/gui/jobs/{{ job.job_id }}/report">レポートを保存</a></div>
+{% set interactive = true %}{% include "_job.html" %}
+{% endif %}
+{% endblock %}

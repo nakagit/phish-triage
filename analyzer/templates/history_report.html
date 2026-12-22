@@ -1,0 +1,28 @@
+{% extends "report_base.html" %}
+{% block title %}不審メール解析 履歴レポート{% endblock %}
+{% block main %}
+<h1>不審メール解析 履歴レポート</h1>
+<dl class="facts">
+  <div><dt>受付日</dt><dd>{{ f.since or "最初" }} から {{ f.until or "最新" }}</dd></div>
+  <div><dt>判定</dt><dd>{{ verdict_ja[f.verdict] if f.verdict else "すべて" }}</dd></div>
+  {% if f.q %}<div><dt>検索語</dt><dd>{{ f.q }}</dd></div>{% endif %}
+  <div><dt>件数</dt><dd>{{ total }} 件</dd></div>
+</dl>
+<section><h2>判定の内訳</h2>
+<table class="short"><tbody>{% for v in ["malicious", "suspicious", "unknown", "benign"] %}<tr><td><span class="verdict small v-{{ v }}">{{ verdict_ja[v] }}</span></td><td class="num">{{ counts[v] }} 件</td></tr>{% endfor %}</tbody></table></section>
+{% if top %}<section><h2>多く検出された項目</h2>
+<table class="short"><tbody>{% for s in top %}<tr><td class="id">{{ s.id }}</td><td>{{ s.label }}</td><td class="num">{{ s.n }} 件</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+<section><h2>優先して検討する改善策</h2>
+{% if improvements %}<p class="sub">「問題なし」を除き、関係するメールが多い順に並べています。</p>
+<ul>{% for i in improvements %}{% for t in i.texts %}<li>{{ t }}<small>{{ i.name }}: {{ i.count }} 件</small></li>{% endfor %}{% endfor %}</ul>
+{% else %}<p>検出項目に基づく改善策はありません。</p>{% endif %}
+<p class="sub">回避策と緩和策はメールごとに違うため、個別のレポートに記載しています。</p></section>
+<section><h2>メールの一覧</h2>
+{% if rows|length < total %}<p class="notice">新しい順に {{ rows|length }} 件だけを載せています。すべて載せるには、期間を区切って保存してください。</p>{% endif %}
+<table class="ledger"><thead><tr><th>受付日時</th><th>判定</th><th>件名と AI 考察の要約</th><th>検出項目</th></tr></thead><tbody>
+{% for j in rows %}<tr><td class="time">{{ j.received }}</td><td><span class="verdict small v-{{ j.verdict }}">{{ verdict_ja[j.verdict] }}<b>{{ j.score_text }}</b></span></td>
+<td class="wrap">{{ j.subject or "(件名なし)" }}<small>{{ j.iocs.sender_address|defang_domain or "差出人は取得できません" }}</small>{% if j.insight %}<p class="ai">AI: {{ j.insight.summary }}{% if j.insight.stale %}（再解析前の考察）{% endif %}</p>{% endif %}</td>
+<td class="ids">{{ j.signals|map(attribute="id")|join(" ") or "なし" }}</td></tr>{% endfor %}
+</tbody></table></section>
+{{ super() }}
+{% endblock %}

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{ csp }}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %}</title>
+<style>{{ css }}</style>
+</head>
+<body>
+<main>{% block main %}{% endblock %}
+<footer>作成 {{ created }}　phish-triage による自動解析です。安全を保証するものではないため、最終判断は担当者が行ってください。</footer>
+</main>
+</body>
+</html>

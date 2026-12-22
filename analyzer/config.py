@@ -91,6 +91,12 @@ _DEFAULTS: dict[str, Any] = {
     # ~/.cache に書けないため、書き込み可能な場所を指定する
     "cache.tldextract": "/var/cache/phish-tldextract",
 
+    # ---- 画面（GUI）----
+    "gui.enabled": True,
+    # ブラウザからのアクセスを受け付けるホスト名（カンマ区切り）。
+    # 認証がないため、手元以外の名前は安易に追加しないこと
+    "gui.allowed_hosts": "127.0.0.1,localhost",
+
     # ---- ルール ----
     "rules.path": "/opt/phish/rules/scoring.yaml",
 
