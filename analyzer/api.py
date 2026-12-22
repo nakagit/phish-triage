@@ -104,7 +104,7 @@ else:
 if llm.ENABLED:
     log.info("LLM 文脈判定が有効です（%s / %s）", llm.LLM_MODEL, llm.LLM_URL)
 else:
-    log.warning("LLM 判定が無効です。C01〜C05 は検出されません")
+    log.warning("LLM 判定が無効です。C01〜C06 は検出されません")
 
 
 # ----------------------------------------------------------------------
