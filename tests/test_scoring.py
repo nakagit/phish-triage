@@ -65,10 +65,10 @@ show("5 重複",
      "attached", "unknown")
 
 # 文脈系(LLM)だけでは悪性に到達しない。
-# 全項目が誤って立っても合計80点で閾値100に届かない設計
+# 全項目が誤って立っても合計95点で閾値100に届かない設計
 show("6 LLMのみ",
      [Signal("C01"), Signal("C02"), Signal("C03"),
-      Signal("C04"), Signal("C05")],
+      Signal("C04"), Signal("C05"), Signal("C06")],
      "attached", "suspicious")
 
 # YAMLに定義がないIDは無視される。

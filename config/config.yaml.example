@@ -55,7 +55,7 @@ opencti:
   enable_whois: false
 
 # ---- LLM（本文の文脈判定）----
-# 未設定でも動作する。その場合 C01〜C05 は検出されない
+# 未設定でも動作する。その場合 C01〜C06 は検出されない
 llm:
   enabled: true
 
