@@ -1,0 +1,16 @@
+[Unit]
+Description=phish-triage: 死活監視
+Wants=network-online.target
+After=network-online.target phish-api.service
+
+[Service]
+Type=oneshot
+# 解析APIと同じユーザーにする。導入時に書き換えること
+User=USER
+# 通知先を使う場合だけ作る（PHISH_ALERT_WEBHOOK、PHISH_HEARTBEAT_URL）
+EnvironmentFile=-/etc/phish/health.env
+ExecStart=/opt/phish/healthcheck.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only

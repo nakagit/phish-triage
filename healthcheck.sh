@@ -25,12 +25,18 @@ set -uo pipefail
 # 環境変数で上書きもできる
 ANALYZER_DIR="${PHISH_ANALYZER_DIR:-/opt/phish/analyzer}"
 
+# config.py の読み込みには PyYAML が必要なので、venv の Python を優先する。
+# OS の Python に PyYAML がないと設定を読めず、受信サーバーの確認が
+# 気づかないうちに省略されてしまう
+PYTHON="${PHISH_PYTHON:-/opt/phish/venv/bin/python}"
+[ -x "$PYTHON" ] || PYTHON=python3
+
 SSH_TARGET=""
 SSH_KEY=""
 SPOOL="/var/spool/phish"
 
 if [ -d "$ANALYZER_DIR" ]; then
-    read -r SSH_TARGET SSH_KEY SPOOL < <(python3 -c "
+    read -r SSH_TARGET SSH_KEY SPOOL < <("$PYTHON" -c "
 import sys
 sys.path.insert(0, '$ANALYZER_DIR')
 from config import cfg
@@ -129,7 +135,7 @@ echo "$message" >&2
 # 通知先が設定されていれば送る。
 # 通知の失敗でスクリプト自体が落ちないよう || true を付ける
 if [ -n "${PHISH_ALERT_WEBHOOK:-}" ]; then
-    payload=$(python3 -c "
+    payload=$("$PYTHON" -c "
 import json, sys
 print(json.dumps({'text': sys.stdin.read()}))
 " <<< "$message")

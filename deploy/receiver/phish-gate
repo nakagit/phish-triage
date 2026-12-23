@@ -1,0 +1,74 @@
+#!/bin/bash
+# /usr/local/bin/phish-gate
+#
+# 受信サーバー側のゲートスクリプト。解析サーバーの pull.py から SSH で呼ばれる。
+# authorized_keys の command= で固定し、次の3つ以外は何も実行させない。
+#
+#   list          未処理メールのファイル名を1行ずつ出力する
+#   fetch <名前>  メールの内容をそのまま出力する
+#   ack <名前>    処理済みにする（new/ から cur/ へ移す）
+#
+# SSH の鍵が漏れても、できるのは報告メールの読み取りと処理済み化だけになる。
+
+set -u
+export LC_ALL=C PATH=/usr/bin:/bin
+umask 077
+
+MAILDIR="${HOME}/Maildir"
+
+# 処理済みメールを受信サーバーに残す日数。受信日時から数える。
+# 公開サーバーに報告メールを溜めないためのもの。原本は解析サーバーにある
+KEEP_DAYS=7
+
+die() {
+    logger -t phish-gate -p mail.warning -- "$1" 2>/dev/null
+    echo "phish-gate: $1" >&2
+    exit 1
+}
+
+# 要求は SSH_ORIGINAL_COMMAND に文字列で入る。シェルには渡さず、形だけを調べる。
+# 名前に / や空白、先頭の . を許さないので、Maildir の外は指定できない
+request="${SSH_ORIGINAL_COMMAND:-}"
+name_re='[A-Za-z0-9_][A-Za-z0-9_.,:=+-]*'
+
+[ -d "$MAILDIR/new" ] || die "Maildir がありません: $MAILDIR/new"
+
+if [ "$request" = "list" ]; then
+    cd "$MAILDIR/new" || die "Maildir を開けません"
+    shopt -s nullglob
+    for name in *; do
+        [ -f "$name" ] && [ ! -L "$name" ] || continue
+        if [[ "$name" =~ ^${name_re}$ ]]; then
+            printf '%s\n' "$name"
+        else
+            # 黙って飛ばすと取りこぼしに気づけないため、記録に残す
+            logger -t phish-gate -p mail.warning -- "扱えないファイル名があります" 2>/dev/null
+            echo "phish-gate: 扱えないファイル名があります" >&2
+        fi
+    done
+    exit 0
+fi
+
+[[ "$request" =~ ^(fetch|ack)\ (${name_re})$ ]] || die "許可されていない要求です"
+action="${BASH_REMATCH[1]}"
+name="${BASH_REMATCH[2]}"
+file="$MAILDIR/new/$name"
+
+# シンボリックリンクをたどると、Maildir の外を読まされるおそれがある
+[ -f "$file" ] && [ ! -L "$file" ] || die "メールがありません: $name"
+
+case "$action" in
+fetch)
+    exec cat -- "$file"
+    ;;
+ack)
+    mkdir -p "$MAILDIR/cur" || die "cur を作成できません"
+    # ":2,S" は Maildir の「既読」の印
+    mv -n -- "$file" "$MAILDIR/cur/${name%%:2,*}:2,S" || die "処理済みにできません: $name"
+    # -n は移動先があると何もせず成功することがあるため、結果を確かめる
+    [ ! -e "$file" ] || die "処理済みにできません: $name"
+    # 古い処理済みメールを消す。失敗しても ack 自体は成功とする
+    find "$MAILDIR/cur" -maxdepth 1 -type f -mtime "+$KEEP_DAYS" -delete 2>/dev/null
+    exit 0
+    ;;
+esac

@@ -1,0 +1,15 @@
+[Unit]
+Description=phish-triage: 受信サーバーから報告メールを取得する
+Wants=network-online.target
+After=network-online.target phish-api.service
+
+[Service]
+Type=oneshot
+# 解析APIと同じユーザーにする。導入時に書き換えること
+User=USER
+ExecStart=/opt/phish/venv/bin/python /opt/phish/pull.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# SSH の鍵を読むため、ホームは読み取り専用で見せる
+ProtectHome=read-only

@@ -1,0 +1,11 @@
+[Unit]
+Description=phish-triage: 報告メールの取得を1分間隔で行う
+
+[Timer]
+OnBootSec=1min
+# 前回の終了から数える。処理が長引いても重複して動かない
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
