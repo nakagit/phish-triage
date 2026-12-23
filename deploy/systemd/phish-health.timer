@@ -1,0 +1,9 @@
+[Unit]
+Description=phish-triage: 死活監視を5分間隔で行う
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+
+[Install]
+WantedBy=timers.target

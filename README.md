@@ -321,12 +321,19 @@ tests/
 ├── test_detector.py        1通の解析結果を表示
 ├── test_report.py          レポート文面を確認
 ├── test_gui.py             画面の動作と安全性（検体不要）
+├── test_cleanup.py         検体の世代管理（検体不要）
+├── test_pull.py            取得とゲートスクリプト（検体不要）
 └── run_samples.sh          全検体で一括実行
 
 pull.py                     受信サーバーからの取得
 cleanup.py                  検体の世代管理
 healthcheck.sh              死活監視
 list.sh                     解析結果の一覧
+requirements.txt            動作確認済みの依存パッケージ
+
+deploy/
+├── receiver/phish-gate     受信サーバー側のゲートスクリプト
+└── systemd/                取得・世代管理・死活監視のタイマー
 ```
 
 配点の調整は `rules/scoring.yaml` だけで完結する。
@@ -342,11 +349,6 @@ Python コードを触る必要はない。
 - メールを受け取る MTA（Postfix など）
 - Ollama または LM Studio（LLM 判定を使う場合。なくても動く）
 - 脅威インテリ基盤（OpenCTI など。なくても動く）
-
-```bash
-pip install fastapi uvicorn requests pyyaml beautifulsoup4 tldextract \
-            oletools python-magic jinja2
-```
 
 ### 配置
 
@@ -375,7 +377,23 @@ cp -r analyzer tests *.py *.sh /opt/phish/
 mkdir -p /opt/phish/rules
 cp rules/scoring.yaml.example /opt/phish/rules/scoring.yaml
 cp config/config.yaml.example /etc/phish/config.yaml
+# API トークンを書くことがあるため、他ユーザーから読めないようにする
+chmod 600 /etc/phish/config.yaml
 ```
+
+続けて、依存パッケージを専用の仮想環境に入れる。
+
+```bash
+# libmagic1 は添付ファイルの種類を判定するために使う
+sudo apt install -y python3-venv libmagic1
+
+python3 -m venv /opt/phish/venv
+/opt/phish/venv/bin/pip install -r requirements.txt
+```
+
+`requirements.txt` は動作を確認したバージョンに固定してある。
+更新したら、`/opt/phish/venv/bin/pip freeze > requirements.txt` で書き直すこと。
+古いままだと、Dependabot などの脆弱性監視が実際と違うバージョンを見ることになる。
 
 ### 最小構成
 
@@ -418,7 +436,7 @@ llm:
 
 ```bash
 cd /opt/phish/analyzer
-python3 -m uvicorn api:app --host 127.0.0.1 --port 8081
+/opt/phish/venv/bin/python -m uvicorn api:app --host 127.0.0.1 --port 8081
 ```
 
 **外部に公開しないこと。** 解析APIは認証機構を持たない。
@@ -454,8 +472,10 @@ unit ファイルの `Environment=` は使わないほうがよい。二重管�
 これを忘れると判定が静かに壊れる。エラーにならず、
 転送元の検証結果を元メールのものと誤認するだけなので気づきにくい。
 
+以下のコマンドは `/opt/phish` で実行する。
+
 ```bash
-python3 analyzer/config.py | grep authserv
+venv/bin/python analyzer/config.py | grep authserv
 ```
 
 **2. 脅威インテリの閾値**
@@ -464,7 +484,7 @@ python3 analyzer/config.py | grep authserv
 ここでヒットしてしまうなら、閾値が低すぎる。
 
 ```bash
-python3 analyzer/enrich.py example.com example.ac.jp
+venv/bin/python analyzer/enrich.py example.com example.ac.jp
 ```
 
 **3. LLM の判定傾向**
@@ -473,7 +493,7 @@ python3 analyzer/enrich.py example.com example.ac.jp
 `--repeat` で複数回実行し、判定が揺れないかも確認する。
 
 ```bash
-python3 analyzer/llm.py --repeat 3 <検体.eml>
+venv/bin/python analyzer/llm.py --repeat 3 <検体.eml>
 ```
 
 **4. 配点の検証**
@@ -481,8 +501,122 @@ python3 analyzer/llm.py --repeat 3 <検体.eml>
 検体がなくても動く。配点を変更したら、まずこれを通す。
 
 ```bash
-python3 tests/test_scoring.py
+venv/bin/python tests/test_scoring.py
 ```
+
+---
+
+## 自動取り込みの設定
+
+検体を API や画面から手動で登録するだけなら、この章の設定は不要。
+
+```
+[受信サーバー]  ~phish/Maildir/new/  ← 報告メールが届く
+      ↑ SSH（list / fetch / ack の3つだけを許可）
+[解析サーバー]  pull.py が1分間隔で取りに行く
+```
+
+受信サーバーは公開 MX なので、最も攻撃を受けやすい。
+そこから解析サーバーへ入る経路は作らず、必ず解析サーバー側から取りに行く。
+
+**取得する解析サーバーは1台だけにすること。** 取得したメールには処理済みの印が付くため、
+2台で動かすと、メールがどちらか一方にしか届かない。
+
+### 1. 解析サーバー：専用の鍵を作る
+
+自動実行なので、パスフレーズは付けない。
+代わりに、受信サーバー側でこの鍵にできることを制限する。
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/phish_pull -C phish-pull
+cat ~/.ssh/phish_pull.pub
+```
+
+### 2. 受信サーバー：ユーザーとゲートスクリプトを置く
+
+報告用アドレス宛のメールが `/home/phish/Maildir/` に届くように、
+MTA を設定してあることが前提。
+
+`deploy/receiver/phish-gate` を受信サーバーにコピーして、次を実行する。
+
+```bash
+# パスワードではログインできない専用ユーザー（すでにあれば不要）
+sudo adduser --disabled-password --gecos "" phish
+
+sudo install -o root -g root -m 755 phish-gate /usr/local/bin/phish-gate
+
+# 公開鍵を登録する。phish ユーザー自身にも書き換えさせないため root の所有にする
+sudo install -d -o root -g root -m 755 /home/phish/.ssh
+sudo tee /home/phish/.ssh/authorized_keys >/dev/null <<'KEY'
+restrict,command="/usr/local/bin/phish-gate" ssh-ed25519 AAAA...（1で表示した公開鍵） phish-pull
+KEY
+sudo chmod 644 /home/phish/.ssh/authorized_keys
+```
+
+`phish` に既存の `authorized_keys` がある場合は、上書きせずに1行を追加すること。
+
+処理済みのメールは `Maildir/cur/` に移り、受信から7日を過ぎると削除される。
+日数は `phish-gate` の `KEEP_DAYS` で変える。
+
+### 3. 解析サーバー：接続を確認する
+
+`/etc/phish/config.yaml` の `pull` に、接続先と鍵の場所を書く。
+
+```yaml
+pull:
+  ssh_target: phish@mail.example.com
+  ssh_key: /home/USER/.ssh/phish_pull
+  api_url: http://127.0.0.1:8081/ingest/mail
+```
+
+初回だけ手動で接続し、受信サーバーのホスト鍵を登録する。
+表示される指紋は、受信サーバー上で
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` を実行した結果と見比べること。
+
+```bash
+# 未処理メールの一覧だけが出る。何も届いていなければ空
+ssh -i ~/.ssh/phish_pull phish@mail.example.com list
+
+# 「許可されていない要求です」と断られれば、制限が効いている
+ssh -i ~/.ssh/phish_pull phish@mail.example.com id
+```
+
+### 4. 解析サーバー：タイマーを有効にする
+
+解析 API は `phish-api.service` という名前で常駐させている想定。
+`/tmp/phish-triage`（clone した場所）で実行する。
+
+```bash
+sudo cp deploy/systemd/phish-*.service deploy/systemd/phish-*.timer /etc/systemd/system/
+
+# 実行ユーザーを、解析 API を動かしているユーザーに書き換える
+sudo sed -i "s/^User=USER$/User=$USER/" \
+  /etc/systemd/system/phish-{pull,cleanup,health}.service
+sudo systemctl daemon-reload
+
+# 1回だけ手動で取得する。溜まっている未処理メールもここで取り込まれる
+sudo systemctl start phish-pull.service
+journalctl -u phish-pull.service -n 20 --no-pager
+
+# 問題がなければ自動実行を始める
+sudo systemctl enable --now phish-pull.timer phish-health.timer
+```
+
+世代管理は検体を**完全に削除する**ため、対象を確認してから有効にする。
+
+```bash
+/opt/phish/venv/bin/python /opt/phish/cleanup.py --dry-run
+sudo systemctl enable --now phish-cleanup.timer
+```
+
+| 判定 | 保持日数 |
+|---|---|
+| 悪性・疑わしい | 365日 |
+| 判定不能 | 180日 |
+| 問題なし | 30日 |
+| 解析結果がない | 自動では削除しない |
+
+日数は `cleanup.py` の `RETENTION_DAYS` で変える。
 
 ---
 

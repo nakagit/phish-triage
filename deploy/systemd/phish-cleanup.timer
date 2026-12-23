@@ -1,0 +1,10 @@
+[Unit]
+Description=phish-triage: 検体の世代管理を毎日行う
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# 停止中に時刻を過ぎた場合は、次の起動時に実行する
+Persistent=true
+
+[Install]
+WantedBy=timers.target

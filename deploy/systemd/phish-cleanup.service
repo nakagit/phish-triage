@@ -1,0 +1,11 @@
+[Unit]
+Description=phish-triage: 保持期間を過ぎた検体を削除する
+
+[Service]
+Type=oneshot
+# 解析APIと同じユーザーにする。導入時に書き換えること
+User=USER
+ExecStart=/opt/phish/venv/bin/python /opt/phish/cleanup.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
